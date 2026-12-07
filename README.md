@@ -1,4 +1,6 @@
 # SmartSpend
+![CI](https://github.com/khushimauryaaa/smartspend/actions/workflows/ci.yml/badge.svg)
+
 
 A personal finance tracker with CSV statement import, smart auto-categorization, and spending insights.
 
