@@ -119,3 +119,71 @@ class BudgetStatus(BaseModel):
     remaining: Decimal
     percent_used: float
     over_budget: bool
+
+
+# ---------- statement import ----------
+class ColumnMapping(BaseModel):
+    """The columns of the uploaded file that were used (names as written in its header)."""
+
+    date: str | None = None
+    description: str | None = None
+    amount: str | None = None
+    debit: str | None = None
+    credit: str | None = None
+    type: str | None = None
+
+
+class PreviewRow(BaseModel):
+    line: int
+    date: dt.date
+    type: TransactionType
+    amount: Decimal
+    description: str
+    duplicate: bool  # already imported earlier, will be skipped
+
+
+class RowError(BaseModel):
+    line: int
+    message: str
+
+
+class ImportPreview(BaseModel):
+    filename: str
+    delimiter: str
+    header_line: int
+    date_format: str
+    mapping: ColumnMapping
+    rows_total: int
+    rows_new: int
+    rows_duplicate: int
+    rows_invalid: int
+    new_income_total: Decimal
+    new_expense_total: Decimal
+    sample: list[PreviewRow]  # first rows of the file, to eyeball that columns were read correctly
+    errors: list[RowError]  # at most 50
+    warnings: list[str]
+
+
+class ImportResult(BaseModel):
+    batch_id: int | None  # null when nothing new was imported
+    filename: str
+    rows_total: int
+    imported: int
+    skipped_duplicates: int
+    skipped_invalid: int
+    errors: list[RowError]
+    warnings: list[str]
+
+
+class ImportBatchOut(ORMModel):
+    id: int
+    filename: str
+    rows_total: int
+    rows_imported: int
+    rows_skipped: int
+    created_at: dt.datetime
+
+
+class ImportUndoResult(BaseModel):
+    batch_id: int
+    deleted: int
