@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import importer
+from app.categorizer import Categorizer
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import ImportBatch, Transaction, TransactionSource, User
@@ -90,6 +91,7 @@ def _errors(parsed: importer.ParsedStatement) -> list[RowError]:
 @router.post("/preview", response_model=ImportPreview)
 def preview_import(
     file: UploadFile = File(..., description="A bank statement exported as CSV"),
+    auto_categorize: bool = Form(default=True, description="Suggest a category for each row"),
     options: importer.ParseOptions = Depends(parse_options),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -101,13 +103,20 @@ def preview_import(
     new_rows = [r for r in parsed.rows if r.dedup_hash not in existing]
     income = sum((r.amount for r in new_rows if r.type.value == "income"), Decimal("0"))
     expense = sum((r.amount for r in new_rows if r.type.value == "expense"), Decimal("0"))
+    categorizer = Categorizer.from_db(db, user) if auto_categorize else None
+
+    def suggested(row: importer.ParsedRow) -> str | None:
+        suggestion = categorizer.suggest(row.description, row.type) if categorizer else None
+        return suggestion.category_name if suggestion else None
+
     sample = [
         PreviewRow(
             line=r.line, date=r.date, type=r.type, amount=r.amount, description=r.description,
-            duplicate=r.dedup_hash in existing,
+            duplicate=r.dedup_hash in existing, suggested_category=suggested(r),
         )
         for r in parsed.rows[:SAMPLE_ROWS]
     ]  # fmt: skip
+    categorizable = sum(1 for r in new_rows if suggested(r) is not None)
     return ImportPreview(
         filename=filename,
         delimiter=parsed.delimiter,
@@ -118,6 +127,7 @@ def preview_import(
         rows_new=len(new_rows),
         rows_duplicate=len(parsed.rows) - len(new_rows),
         rows_invalid=len(parsed.problems),
+        rows_categorizable=categorizable,
         new_income_total=income,
         new_expense_total=expense,
         sample=sample,
@@ -130,6 +140,7 @@ def preview_import(
 def commit_import(
     response: Response,
     file: UploadFile = File(..., description="The same file and options you previewed"),
+    auto_categorize: bool = Form(default=True, description="Give each new row a category automatically"),
     options: importer.ParseOptions = Depends(parse_options),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
@@ -146,6 +157,7 @@ def commit_import(
         imported=len(new_rows),
         skipped_duplicates=len(parsed.rows) - len(new_rows),
         skipped_invalid=len(parsed.problems),
+        categorized=0,
         errors=_errors(parsed),
         warnings=parsed.warnings,
     )
@@ -162,19 +174,24 @@ def commit_import(
     )
     db.add(batch)
     db.flush()  # assigns batch.id
-    db.add_all(
-        Transaction(
-            user_id=user.id,
-            amount=row.amount,
-            type=row.type,
-            description=row.description,
-            date=row.date,
-            source=TransactionSource.IMPORT,
-            import_batch_id=batch.id,
-            dedup_hash=row.dedup_hash,
+    categorizer = Categorizer.from_db(db, user) if auto_categorize else None
+    transactions = []
+    for row in new_rows:
+        suggestion = categorizer.suggest(row.description, row.type) if categorizer else None
+        transactions.append(
+            Transaction(
+                user_id=user.id,
+                amount=row.amount,
+                type=row.type,
+                category_id=suggestion.category_id if suggestion else None,
+                description=row.description,
+                date=row.date,
+                source=TransactionSource.IMPORT,
+                import_batch_id=batch.id,
+                dedup_hash=row.dedup_hash,
+            )
         )
-        for row in new_rows
-    )
+    db.add_all(transactions)
     try:
         db.commit()
     except IntegrityError as exc:
@@ -182,6 +199,7 @@ def commit_import(
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, detail="These rows were just imported. Please retry.") from exc
     result.batch_id = batch.id
+    result.categorized = sum(1 for t in transactions if t.category_id is not None)
     return result
 
 

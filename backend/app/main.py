@@ -5,13 +5,13 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.routers import auth, budgets, categories, imports, transactions
+from app.routers import auth, budgets, categories, categorization, imports, insights, rules, transactions
 
 settings = get_settings()
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.3.0",
+    version="0.4.0",
     description="Personal finance tracker with smart categorization and spending insights.",
 )
 
@@ -28,6 +28,9 @@ app.include_router(categories.router)
 app.include_router(transactions.router)
 app.include_router(budgets.router)
 app.include_router(imports.router)
+app.include_router(rules.router)
+app.include_router(categorization.router)
+app.include_router(insights.router)
 
 
 @app.get("/health", tags=["health"])

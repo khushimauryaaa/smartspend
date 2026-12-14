@@ -140,6 +140,7 @@ class PreviewRow(BaseModel):
     amount: Decimal
     description: str
     duplicate: bool  # already imported earlier, will be skipped
+    suggested_category: str | None = None  # what auto-categorization would pick
 
 
 class RowError(BaseModel):
@@ -157,6 +158,7 @@ class ImportPreview(BaseModel):
     rows_new: int
     rows_duplicate: int
     rows_invalid: int
+    rows_categorizable: int  # new rows that auto-categorization can place
     new_income_total: Decimal
     new_expense_total: Decimal
     sample: list[PreviewRow]  # first rows of the file, to eyeball that columns were read correctly
@@ -171,6 +173,7 @@ class ImportResult(BaseModel):
     imported: int
     skipped_duplicates: int
     skipped_invalid: int
+    categorized: int  # imported rows that received a category automatically
     errors: list[RowError]
     warnings: list[str]
 
@@ -187,3 +190,122 @@ class ImportBatchOut(ORMModel):
 class ImportUndoResult(BaseModel):
     batch_id: int
     deleted: int
+
+
+# ---------- categorization rules ----------
+class RuleCreate(BaseModel):
+    keyword: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+    category_id: int
+
+
+class RuleOut(ORMModel):
+    id: int
+    keyword: str
+    category_id: int
+
+
+class SuggestRequest(BaseModel):
+    description: str = Field(min_length=1, max_length=255)
+    type: TransactionType
+
+
+class SuggestionOut(BaseModel):
+    category_id: int
+    category_name: str
+    method: str  # rule | keyword | model
+    confidence: float
+    matched: str | None = None
+
+
+class SuggestResponse(BaseModel):
+    suggestion: SuggestionOut | None
+
+
+class ApplyChange(BaseModel):
+    transaction_id: int
+    description: str
+    category_id: int
+    category_name: str
+    method: str
+
+
+class ApplyResult(BaseModel):
+    dry_run: bool
+    examined: int
+    categorized: int
+    unmatched: int
+    by_method: dict[str, int]
+    changes: list[ApplyChange]  # first 20
+
+
+# ---------- insights ----------
+class CategorySpend(BaseModel):
+    category_id: int | None  # null = uncategorized
+    category_name: str
+    amount: Decimal
+    percent_of_expense: float
+    previous_amount: Decimal
+    change_pct: float | None  # vs the previous month; null when there was nothing to compare to
+
+
+class TopExpense(BaseModel):
+    id: int
+    date: dt.date
+    description: str
+    amount: Decimal
+    category_name: str | None
+
+
+class BudgetAlert(BaseModel):
+    category_id: int
+    category_name: str
+    limit_amount: Decimal
+    spent: Decimal
+    percent_used: float
+    level: str  # "warning" (80%+) or "over"
+
+
+class RecurringItem(BaseModel):
+    description: str
+    amount: Decimal  # typical amount
+    months_seen: int
+    last_date: dt.date
+
+
+class UnusualSpend(BaseModel):
+    category_id: int | None
+    category_name: str
+    amount: Decimal
+    usual_amount: Decimal  # average of the previous months that had spending
+    ratio: float
+
+
+class PeriodComparison(BaseModel):
+    previous_income: Decimal
+    previous_expense: Decimal
+    income_change_pct: float | None
+    expense_change_pct: float | None
+
+
+class InsightsSummary(BaseModel):
+    month: dt.date
+    income: Decimal
+    expense: Decimal
+    net: Decimal
+    savings_rate: float | None  # net / income, in percent; null without income
+    transactions: int
+    comparison: PeriodComparison
+    daily_average_expense: Decimal | None
+    projected_expense: Decimal | None  # only for the current month
+    by_category: list[CategorySpend]
+    top_expenses: list[TopExpense]
+    budget_alerts: list[BudgetAlert]
+    recurring: list[RecurringItem]
+    unusual_spending: list[UnusualSpend]
+
+
+class MonthTrend(BaseModel):
+    month: dt.date
+    income: Decimal
+    expense: Decimal
+    net: Decimal
