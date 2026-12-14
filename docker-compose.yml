@@ -31,5 +31,15 @@ services:
     volumes:
       - ./backend:/app
 
+  frontend:
+    build: ./frontend
+    environment:
+      # The Streamlit server calls the API from inside Docker, so it uses the service name.
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+
 volumes:
   pgdata:

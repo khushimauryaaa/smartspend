@@ -6,7 +6,12 @@ A personal finance tracker with CSV statement import, smart auto-categorization,
 
 **Stack:** React + TypeScript · FastAPI · PostgreSQL · SQLAlchemy 2 + Alembic · scikit-learn · Docker · GitHub Actions
 
-> Status: **Phase 4 complete** (auth, transactions, budgets, CSV statement import, smart categorization and spending insights). See the roadmap below.
+> Status: **Phase 5 complete**: the full backend plus a Streamlit web app (dashboard, transactions, statement import, budgets, rules). See the roadmap below.
+
+| Dashboard | Import preview |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Import preview](docs/screenshots/import-preview.png) |
+| ![Transactions](docs/screenshots/transactions.png) | ![Budgets](docs/screenshots/budgets.png) |
 
 ## Quick start
 
@@ -15,11 +20,20 @@ cp .env.example .env
 docker compose up --build
 ```
 
+- **App: http://localhost:8501** (create an account and start)
 - API: http://localhost:8000
 - Interactive API docs: http://localhost:8000/docs
 - Health check: http://localhost:8000/health
 
 Migrations run automatically when the API container starts.
+
+### Run the frontend without Docker
+
+```bash
+cd frontend
+pip install -r requirements.txt
+API_URL=http://localhost:8000 streamlit run app.py
+```
 
 ### Try the API
 
@@ -46,8 +60,8 @@ uvicorn app.main:app --reload
 ### Run the tests
 
 ```bash
-cd backend
-pytest
+cd backend && pytest        # API, parser, categorizer, insights
+cd frontend && pytest       # every page, run against the real API
 ```
 
 ## API overview
@@ -78,7 +92,9 @@ smartspend/
 │   │   └── deps.py       # current-user dependency
 │   ├── alembic/          # Database migrations
 │   └── tests/            # pytest suite
+├── frontend/             # Streamlit app: api client, formatting, views/ (one file per page)
 ├── samples/              # example statements to try the importer
+├── docs/screenshots/
 ├── docker-compose.yml    # API + PostgreSQL
 └── .github/workflows/    # CI: migrations, drift check, tests
 ```
@@ -97,6 +113,7 @@ smartspend/
 - **Explainable categorization:** three layers in a fixed order. (1) Your own keyword rules, longest keyword wins. (2) A built-in list of common merchants. (3) A scikit-learn model (TF-IDF character n-grams + logistic regression) trained on *your* categorized transactions, used only when it is at least 60% confident, otherwise the row stays uncategorized rather than being guessed. Every suggestion says which layer produced it.
 - **No stored model:** the classifier is trained on demand from the database (milliseconds for thousands of rows), so there is no pickle file to secure, and it always reflects your latest corrections. Bulk categorize never overwrites a category you chose.
 - **Insights are plain, checkable arithmetic:** month-over-month change, spending pace and projection, budget alerts at 80%, subscriptions (same merchant, similar amount, 3+ months) and categories more than 1.5x their usual level. All computed per user, with money kept as exact decimals.
+- **Frontend talks to the API, nothing else:** the Streamlit app has no database access. It uses the same public API as any other client, signs in with JWTs, refreshes an expired access token once and retries, and shows API errors as readable messages. Its tests drive the real pages against the real backend in-process.
 - **Data integrity in the database:** CHECK constraints (positive amounts), foreign keys with explicit delete behavior, and per-user uniqueness rules.
 - **Migrations are tested:** CI applies them to real PostgreSQL and fails if the models and migrations drift apart (`alembic check`).
 
@@ -110,6 +127,6 @@ smartspend/
 - [x] **Phase 2:** Auth (JWT) + transactions, categories, budgets API
 - [x] **Phase 3:** CSV/statement import with preview and deduplication
 - [x] **Phase 4:** Smart categorization (rules + ML) and insights
-- [ ] **Phase 5:** React frontend
-- [ ] **Phase 6:** Analytics dashboard
-- [ ] **Phase 7:** Deployment, screenshots, demo data
+- [x] **Phase 5:** Streamlit frontend with analytics dashboard
+- [ ] **Phase 6:** Deployment (Neon + Render + Streamlit Community Cloud)
+- [ ] **Phase 7:** Demo data, final polish, resume bullets

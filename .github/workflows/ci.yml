@@ -50,3 +50,27 @@ jobs:
 
       - name: Run tests
         run: pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            frontend/requirements.txt
+
+      # The frontend tests run the real pages against the real API (in-process, SQLite).
+      - name: Install dependencies
+        run: pip install -r ../backend/requirements.txt -r requirements.txt
+
+      - name: Run frontend tests
+        run: pytest
